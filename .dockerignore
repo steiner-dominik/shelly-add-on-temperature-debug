@@ -6,3 +6,8 @@ LICENSE
 *.env
 .env*
 pw.txt
+
+.env
+.env.*
+secrets
+.claude

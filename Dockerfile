@@ -1,5 +1,5 @@
 # Build stage — static binary, no CGO
-FROM golang:1.27.4-alpine AS build
+FROM golang:1.27.5-alpine AS build
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod ./
@@ -15,6 +15,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}"
 # privileges at runtime instead (`user: "65534:65534"` in compose /
 # `docker run --user 65534:65534`) — the app itself needs no privileges.
 FROM scratch
+ARG VERSION=dev
+LABEL org.opencontainers.image.version="${VERSION}"
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /out/server /server
 EXPOSE 8080
