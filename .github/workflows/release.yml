@@ -1,0 +1,89 @@
+name: Release
+
+# Actions → Release → Run workflow cuts the next CalVer release (YYYY.M.N) from
+# main; publishing a release in the GitHub UI works too. With a version given,
+# an existing tag is rebuilt. The tests run against the tag before anything is published.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Existing tag to rebuild (empty = cut the next release from main)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    uses: steiner-dominik/.github/.github/workflows/calver.yml@21f277d784a46911e89c6a29bc48afd5b136fe33 # 2026.12.2
+    permissions:
+      contents: write
+    with:
+      version: ${{ inputs.version }}
+
+  test:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.version }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Newest patch release, not the runner's cached one (security fixes).
+          check-latest: true
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -race ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  publish:
+    needs: [version, test]
+    uses: steiner-dominik/.github/.github/workflows/docker-release.yml@21f277d784a46911e89c6a29bc48afd5b136fe33 # 2026.12.2
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      version: ${ needs.version.outputs.version }
+
+  # Release assets: standalone Linux binaries plus the quick-start compose files.
+  assets:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.version.outputs.version }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Newest patch release, not the runner's cached one (security fixes).
+          check-latest: true
+      - name: Build release binaries
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch \
+              go build -trimpath -ldflags="-s -w -X main.version=$VERSION" \
+              -o "dist/shelly-add-on-temperature-debug_${VERSION}_linux_${arch}" .
+          done
+      - name: Attach assets and quick-start notes
+        run: |
+          gh release upload "$VERSION" dist/* deploy/docker-compose.example.yml deploy/env.example --clobber
+          intro="Container image: \`ghcr.io/$GITHUB_REPOSITORY:$VERSION\` (linux/amd64 + linux/arm64). Quick start: download \`docker-compose.example.yml\` + \`env.example\` below."
+          body=$(gh release view "$VERSION" --json body --jq .body)
+          case "$body" in "Container image:"*) ;; *) gh release edit "$VERSION" --notes "$intro"$'\n\n'"$body" ;; esac

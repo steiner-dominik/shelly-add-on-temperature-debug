@@ -5,8 +5,9 @@
   <img src="docs/icon-light.png" alt="App icon: thermometer with a trend line" width="96" align="right">
 </picture>
 
-[![Build, publish and release](https://github.com/steiner-dominik/shelly-add-on-temperature-debug/actions/workflows/build.yml/badge.svg)](https://github.com/steiner-dominik/shelly-add-on-temperature-debug/actions/workflows/build.yml)
+[![CI](https://github.com/steiner-dominik/shelly-add-on-temperature-debug/actions/workflows/ci.yml/badge.svg)](https://github.com/steiner-dominik/shelly-add-on-temperature-debug/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/steiner-dominik/shelly-add-on-temperature-debug)](https://github.com/steiner-dominik/shelly-add-on-temperature-debug/releases)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/steiner-dominik/shelly-add-on-temperature-debug/badge)](https://scorecard.dev/viewer/?uri=github.com/steiner-dominik/shelly-add-on-temperature-debug)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Container](https://img.shields.io/badge/ghcr.io-container-blue)](https://github.com/steiner-dominik/shelly-add-on-temperature-debug/pkgs/container/shelly-add-on-temperature-debug)
 
@@ -187,34 +188,6 @@ All settings are environment variables. Endpoints are numbered
 | `AUTO_REFRESH_DEFAULT` | no | `false` | Set to `true` to start auto-refresh enabled for browsers that never touched the toggle |
 | `METRICS_ENABLED` | no | `false` | Set to `true` to expose Prometheus metrics at `{BASE_PATH}/metrics` |
 
-## 🔀 Reverse proxy
-
-The app already serves everything under `BASE_PATH` (default `/debug`), so a
-path-preserving proxy rule is all you need.
-
-**Caddy**
-
-```
-mydashboard.example.com {
-    reverse_proxy /debug* shelly-debug:8080
-}
-```
-
-**nginx**
-
-```nginx
-location /debug {
-    proxy_pass http://shelly-debug:8080;
-}
-```
-
-**Traefik (labels)**
-
-```yaml
-- traefik.http.routers.shelly-debug.rule=Host(`mydashboard.example.com`) && PathPrefix(`/debug`)
-- traefik.http.services.shelly-debug.loadbalancer.server.port=8080
-```
-
 ## 🔌 API
 
 | Endpoint | Method | Description |
@@ -266,20 +239,45 @@ Machine-readable status codes (`ok`, `reset85`, `read_error`, `missing`,
 `unreachable`, `auth_failed`, `no_sensors`) are returned in the JSON API and
 as metric labels; human-readable texts live in the locale files.
 
+## 🔀 Reverse proxy
+
+The app already serves everything under `BASE_PATH` (default `/debug`), so a
+path-preserving proxy rule is all you need.
+
+**Caddy**
+
+```
+mydashboard.example.com {
+    reverse_proxy /debug* shelly-debug:8080
+}
+```
+
+**nginx**
+
+```nginx
+location /debug {
+    proxy_pass http://shelly-debug:8080;
+}
+```
+
+**Traefik (labels)**
+
+```yaml
+- traefik.http.routers.shelly-debug.rule=Host(`mydashboard.example.com`) && PathPrefix(`/debug`)
+- traefik.http.services.shelly-debug.loadbalancer.server.port=8080
+```
+
 ## 🏷️ Versioning & releases
 
-Releases use **CalVer with a mandatory minor**: `YYYY.MM.DD.N` (UTC), i.e.
-`2026.07.19.1` for the first release of a day, `.2`, `.3`, … for further
-releases on the same day. Every push to `main` automatically:
-
-1. runs tests,
-2. builds and pushes the multi-arch image to GHCR, tagged
-   `latest`, `main`, `sha-<commit>`, and the CalVer version,
-3. creates a git tag + [GitHub release](https://github.com/steiner-dominik/shelly-add-on-temperature-debug/releases)
-   with generated notes and standalone Linux binaries (amd64/arm64) attached.
-
-Pin the CalVer tag (e.g. `:2026.07.19.1`) in production if you don't want
-`latest` to move under you. The running version is shown in the page footer.
+Releases use **calendar versioning** `YYYY.M.N`, e.g. `2026.12.0`: year, month and a
+counter within the month. **Actions → Release → Run workflow** cuts the next version
+from `main` (publishing a release in the GitHub UI works too); the tests run against the
+tag, then the multi-arch image is pushed to GHCR as `<version>`, `<year>.<month>` and
+`latest`, with SBOM and build provenance (see [release.yml](.github/workflows/release.yml)).
+Each release also carries standalone Linux binaries (amd64/arm64) and the
+quick-start compose files. Pin the version tag (e.g. `:2026.12.12`) in production if you
+don't want `latest` to move under you; the running version is shown in the page footer.
+Releases before December 2026 used `YYYY.MM.DD.N` and were cut on every push to `main`. Changes are listed in the [changelog](CHANGELOG.md) and the GitHub release notes.
 
 ## 🔒 Security
 
@@ -328,9 +326,9 @@ third-party runtime code at all**:
 | Component | Where | What it is | How to update |
 |---|---|---|---|
 | Go standard library | `go.mod` (no external modules) | The only code dependency | Bump the `go` directive in `go.mod` |
-| `golang:1.26-alpine` | `Dockerfile` (build stage only) | Compiler image; also the source of the CA bundle | Bump the tag (Dependabot PRs this) |
+| `golang:<version>-alpine` | `Dockerfile` (build stage only) | Compiler image; also the source of the CA bundle | Bump the tag (Dependabot PRs this) |
 | `scratch` | `Dockerfile` (runtime) | Empty base image — nothing to patch | – |
-| `actions/checkout`, `actions/setup-go`, `docker/*` actions | `.github/workflows/build.yml` | CI plumbing, not shipped in the image | Bump versions (Dependabot PRs this) |
+| `actions/checkout`, `actions/setup-go`, `docker/*` actions | `.github/workflows/` | CI plumbing, not shipped in the image | Bump versions (Dependabot PRs this) |
 | Frontend | `web/static/` (`index.html`, `app.css`, `app.js`, `sw.js`, `manifest.webmanifest`, icons) | Hand-written vanilla JS/CSS, no frameworks, no CDN loads | Edit the files |
 
 [Dependabot is configured](.github/dependabot.yml) to open weekly PRs for the
@@ -338,7 +336,7 @@ Go toolchain, the Docker base image, and the GitHub Actions.
 
 **If this project ever becomes unmaintained**, updating it yourself is: bump
 the two version strings (`go.mod`, `Dockerfile`), push to a fork with
-Actions enabled, and CI tests + builds + releases everything. `go build` on
+Actions enabled, and run **Actions → Release** to test, build and release everything. `go build` on
 any machine with Go installed produces the identical single binary. Home
 Assistant users: fork
 [home-assistant-apps](https://github.com/steiner-dominik/home-assistant-apps)

@@ -8,3 +8,9 @@
 pw.txt
 
 .DS_Store
+
+.env
+.env.*
+!.env.example
+secrets/
+.claude/
